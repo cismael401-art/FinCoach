@@ -6,6 +6,7 @@ const CATS = ['Alimentação','Moradia/Contas','Transporte','Lazer','Saúde','As
 const COLORS = { 'Alimentação':'#f59e0b','Moradia/Contas':'#8b5cf6','Transporte':'#38bdf8','Lazer':'#ec4899','Saúde':'#22c55e','Assinaturas':'#6366f1','Outros':'#94a3b8' };
 const KEY = 'fincoach-data-v1';
 const THEME_KEY = 'fincoach-theme-v1';
+const EMPTY_START_KEY = 'fincoach-empty-start-v1';
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
@@ -34,7 +35,17 @@ function sampleData(){
   ];
 }
 
-function loadInitial(){ try { const raw=localStorage.getItem(KEY); return raw?JSON.parse(raw):sampleData(); } catch { return sampleData(); } }
+function loadInitial(){
+  try {
+    if(!localStorage.getItem(EMPTY_START_KEY)){
+      localStorage.removeItem(KEY);
+      localStorage.setItem(EMPTY_START_KEY,'done');
+      return [];
+    }
+    const raw=localStorage.getItem(KEY);
+    return raw?JSON.parse(raw):[];
+  } catch { return []; }
+}
 
 function AuthScreen({onLocal}){
   const [mode,setMode]=useState('login'); const [email,setEmail]=useState(''); const [password,setPassword]=useState(''); const [name,setName]=useState(''); const [error,setError]=useState(''); const [busy,setBusy]=useState(false);
@@ -59,9 +70,10 @@ function App(){
   useEffect(()=>{if(!session||!supabase)return;let cancelled=false;const channel=supabase.channel(`fincoach-sync-${session.user.id}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'fincoach_data',filter:`user_id=eq.${session.user.id}`},({new:row})=>{if(row?.payload){if(row.payload.transactions)setTransactions(row.payload.transactions);if(row.payload.goal)setGoal(row.payload.goal);if(row.payload.theme)setTheme(row.payload.theme)}}).subscribe();(async()=>{const {data}=await supabase.from('fincoach_data').select('payload').eq('user_id',session.user.id).maybeSingle();if(!cancelled&&data?.payload){if(data.payload.transactions)setTransactions(data.payload.transactions);if(data.payload.goal)setGoal(data.payload.goal);if(data.payload.theme)setTheme(data.payload.theme)}})();return()=>{cancelled=true;supabase.removeChannel(channel)}},[session]);
   useEffect(()=>{if(!session||!supabase)return;const timer=setTimeout(()=>{supabase.from('fincoach_data').upsert({user_id:session.user.id,payload:{transactions,goal,theme},updated_at:new Date().toISOString()})},700);return()=>clearTimeout(timer)},[transactions,goal,theme,session]);
   useEffect(()=>{ if(toast){const t=setTimeout(()=>setToast(''),2600); return ()=>clearTimeout(t);} },[toast]);
+  const inMonth = useMemo(()=>transactions.filter(t=>monthKey(t.date)===month),[transactions,month]);
+  const projections = useMemo(()=>{ const start=new Date(`${month}-15T12:00:00`); return Array.from({length:6},(_,i)=>{const d=new Date(start); d.setMonth(d.getMonth()+i); const key=monthKey(iso(d)); const arr=transactions.filter(t=>monthKey(t.date)===key); return {key,label:new Date(`${key}-15T12:00:00`).toLocaleDateString('pt-BR',{month:'short'}).replace('.',''), income:arr.filter(t=>t.type==='entrada').reduce((s,t)=>s+t.amount,0), expense:arr.filter(t=>t.type==='saida').reduce((s,t)=>s+t.amount,0)}; });},[transactions,month]);
   if(!authChecked)return <div className="auth-loading">Carregando seu espaço seguro...</div>;
   if(!session&&!localMode)return <AuthScreen onLocal={()=>setLocalMode(true)}/>;
-  const inMonth = useMemo(()=>transactions.filter(t=>monthKey(t.date)===month),[transactions,month]);
   const income = inMonth.filter(t=>t.type==='entrada').reduce((s,t)=>s+t.amount,0);
   const expense = inMonth.filter(t=>t.type==='saida').reduce((s,t)=>s+t.amount,0);
   const received = inMonth.filter(t=>t.type==='entrada'&&t.status==='pago').reduce((s,t)=>s+t.amount,0);
@@ -70,7 +82,6 @@ function App(){
   const budgetPct = income?Math.round(expense/income*100):0;
   const filtered = transactions.filter(t=>monthKey(t.date)===month && (filter==='todas'||(filter==='entradas'&&t.type==='entrada')||(filter==='saidas'&&t.type==='saida')||(filter==='pendentes'&&t.status==='pendente'))).sort((a,b)=>b.date.localeCompare(a.date));
 
-  const projections = useMemo(()=>{ const start=new Date(`${month}-15T12:00:00`); return Array.from({length:6},(_,i)=>{const d=new Date(start); d.setMonth(d.getMonth()+i); const key=monthKey(iso(d)); const arr=transactions.filter(t=>monthKey(t.date)===key); return {key,label:new Date(`${key}-15T12:00:00`).toLocaleDateString('pt-BR',{month:'short'}).replace('.',''), income:arr.filter(t=>t.type==='entrada').reduce((s,t)=>s+t.amount,0), expense:arr.filter(t=>t.type==='saida').reduce((s,t)=>s+t.amount,0)}; });},[transactions,month]);
   const nonEssential = ['Lazer','Alimentação','Assinaturas','Outros'].map(c=>({category:c,value:inMonth.filter(t=>t.type==='saida'&&t.category===c).reduce((s,t)=>s+t.amount,0)})).sort((a,b)=>b.value-a.value).filter(x=>x.value>0).slice(0,2);
   const needs = inMonth.filter(t=>t.type==='saida'&&['Moradia/Contas','Alimentação','Transporte','Saúde'].includes(t.category)).reduce((s,t)=>s+t.amount,0);
   const wants = inMonth.filter(t=>t.type==='saida'&&['Lazer','Assinaturas'].includes(t.category)).reduce((s,t)=>s+t.amount,0);

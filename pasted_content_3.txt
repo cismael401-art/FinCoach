@@ -1,0 +1,33 @@
+# CORREÇÃO E NOVAS FUNCIONALIDADES (V2.2): EDIÇÃO DE VALORES, TABELA DE CONTAS E SINCRONIZAÇÃO REAL ENTRE DISPOSITIVOS
+
+Atue como um Engenheiro de Software Sênior. Aplique as três correções e melhorias abaixo no aplicativo gestor financeiro:
+
+---
+
+## 1. PERMITIR ALTERAR/EDITAR LANÇAMENTOS NA ABA "EXTRATO"
+**Problema atual:** Não é possível alterar o valor ou as informações de uma conta já cadastrada na aba Extrato.
+**Solução obrigatória:**
+- Na aba **Extrato**, ao clicar em qualquer lançamento (ou em um ícone de lápis "Editar" ao lado do item), abra o formulário de edição preenchido com os dados daquele lançamento.
+- Permita alterar o **Valor (R$)**, **Descrição**, **Data**, **Categoria** e **Status (Pago/Pendente)**.
+- Se o lançamento for **Fixo** ou **Parcelado**, exiba uma pergunta simples ao salvar: *"Alterar apenas este mês ou este e os próximos meses?"* e atualize os registros correspondentes no banco de dados.
+
+---
+
+## 2. TABELA DE OBRIGAÇÕES MENSAIS ("O QUE PAGAR NO MÊS E NOS PRÓXIMOS")
+**Nova funcionalidade obrigatória:**
+- Adicione uma seção/tabela clara (pode ser no topo da aba **Extrato** ou na aba **Futuro**, bem visível e limpa) chamada **"Cronograma de Contas a Pagar"**.
+- Essa tabela deve listar de forma organizada e cronológica:
+  1. **O que ainda precisa ser pago neste mês** (lançamentos de saída com status *Pendente* do mês atual).
+  2. **O que já está programado para o próximo mês e meses seguintes** (parcelas futuras e contas fixas dos próximos meses).
+- Colunas da tabela: **Mês/Vencimento** | **Conta/Descrição** | **Valor (R$)** | **Status** (com botão rápido para marcar como "Pago").
+- Exiba um subtotal somando quanto falta pagar no mês atual e o total já comprometido para o próximo mês.
+
+---
+
+## 3. CORREÇÃO DEFINITIVA: DADOS NÃO APARECEM EM OUTRO DISPOSITIVO COM A MESMA CONTA
+**Diagnóstico do erro atual:** Mesmo fazendo login com a mesma conta em outro aparelho (ex: celular para notebook), os dados não aparecem porque o app está lendo apenas o cache local (`localStorage`) do aparelho atual ou salvando no banco de dados sem filtrar corretamente pelo ID único do usuário (`user_id`).
+**Correção técnica obrigatória (Execute todos os passos abaixo):**
+1. **Fonte Única da Verdade (Cloud-First):** Quando o usuário estiver autenticado (`user != null`), **desative a leitura do `localStorage` como fonte principal**. O aplicativo deve buscar e salvar os dados **exclusivamente** no banco de dados remoto (Supabase / Firebase) filtrando pelo `user_id` do usuário logado (`WHERE user_id = auth.uid()`).
+2. **Carregamento no Login (`onAuthStateChange`):** Assim que o login for concluído em qualquer dispositivo, dispare imediatamente uma consulta (`SELECT` / `getDocs`) no banco de dados na nuvem para baixar todas as transações, metas e configurações vinculadas àquele `user_id` e atualizar a tela.
+3. **Verificação de Regras de Segurança (RLS / Security Rules):** Garanta que as políticas do banco de dados na nuvem permitam que o usuário autenticado leia (`SELECT`) e grave (`INSERT`/`UPDATE`/`DELETE`) suas próprias linhas de qualquer dispositivo usando o mesmo `user_id` (e não um ID de sessão temporário).
+4. **Indicador de Sincronização:** Adicione um pequeno ícone/texto discreto no topo (ex: *"Sincronizado na nuvem ✓"*) para confirmar visualmente que os dados foram gravados no servidor remoto com sucesso.

@@ -32,6 +32,8 @@ create policy "usuário cria os próprios dados"
   on public.fincoach_data for insert with check (auth.uid() = user_id);
 create policy "usuário atualiza os próprios dados"
   on public.fincoach_data for update using (auth.uid() = user_id);
+create policy "usuário remove os próprios dados"
+  on public.fincoach_data for delete using (auth.uid() = user_id);
 ```
 
 Em Database → Replication, habilite a tabela `fincoach_data` para que alterações feitas em outro dispositivo sejam refletidas em tempo real.

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { ArrowDownLeft, ArrowUpRight, BarChart3, Bell, CalendarDays, Check, ChevronLeft, ChevronRight, CircleDollarSign, Download, FileJson, Home, Lightbulb, ListPlus, MoreHorizontal, Plus, RotateCcw, Settings, Sparkles, Target, Trash2, TrendingDown, TrendingUp, Upload, Wallet, X } from 'lucide-react';
 
@@ -7,6 +7,8 @@ const COLORS = { 'Alimentação':'#f59e0b','Moradia/Contas':'#8b5cf6','Transport
 const KEY = 'fincoach-data-v1';
 const THEME_KEY = 'fincoach-theme-v1';
 const EMPTY_START_KEY = 'fincoach-empty-start-v1';
+const VISITOR_DATA_KEY = 'fincoach-visitor-data-v2';
+const USER_DATA_PREFIX = 'fincoach-user-data-v2:';
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
@@ -35,15 +37,20 @@ function sampleData(){
   ];
 }
 
+function emptyPayload(){ return {transactions:[],goal:{name:'Reserva de emergência',target:'5000',months:'6'},theme:'dark'}; }
+function loadPayload(key){ try { const raw=localStorage.getItem(key); return raw?JSON.parse(raw):emptyPayload(); } catch { return emptyPayload(); } }
+function userDataKey(userId){ return `${USER_DATA_PREFIX}${userId}`; }
 function loadInitial(){
   try {
     if(!localStorage.getItem(EMPTY_START_KEY)){
       localStorage.removeItem(KEY);
       localStorage.setItem(EMPTY_START_KEY,'done');
-      return [];
+      localStorage.setItem(VISITOR_DATA_KEY,JSON.stringify(emptyPayload()));
+      return emptyPayload().transactions;
     }
-    const raw=localStorage.getItem(KEY);
-    return raw?JSON.parse(raw):[];
+    const payload=loadPayload(VISITOR_DATA_KEY);
+    if(!localStorage.getItem(VISITOR_DATA_KEY)){ const legacy=localStorage.getItem(KEY); if(legacy){payload.transactions=JSON.parse(legacy);} }
+    return payload.transactions;
   } catch { return []; }
 }
 
@@ -55,20 +62,58 @@ function AuthScreen({onLocal}){
 }
 
 function App(){
-  const [session,setSession]=useState(null); const [localMode,setLocalMode]=useState(false); const [authChecked,setAuthChecked]=useState(!supabase); const [theme,setTheme]=useState(()=>localStorage.getItem(THEME_KEY)||'dark');
+  const visitorInitial=loadPayload(VISITOR_DATA_KEY);
+  const [session,setSession]=useState(null); const [localMode,setLocalMode]=useState(false); const [authChecked,setAuthChecked]=useState(!supabase); const [theme,setTheme]=useState(()=>visitorInitial.theme||localStorage.getItem(THEME_KEY)||'dark');
   const [transactions,setTransactions] = useState(loadInitial);
   const [tab,setTab] = useState('overview');
   const [month,setMonth] = useState(monthKey(iso(new Date())));
   const [filter,setFilter] = useState('todas');
   const [modal,setModal] = useState(false);
   const [toast,setToast] = useState('');
-  const [goal,setGoal] = useState({name:'Reserva de emergência',target:'5000',months:'6'});
+  const [goal,setGoal] = useState(visitorInitial.goal||emptyPayload().goal);
   const [form,setForm] = useState({type:'saida',description:'',amount:'',date:iso(new Date()),status:'pendente',category:'Alimentação',repeat:'unica',installments:'3'});
-  useEffect(()=>{localStorage.setItem(KEY,JSON.stringify(transactions));},[transactions]);
+  const visitorPayloadRef = useRef(loadPayload(VISITOR_DATA_KEY));
+  const [cloudReady,setCloudReady] = useState(false);
+  const previousSessionRef = useRef(null);
+  const suppressVisitorSaveRef = useRef(false);
+  useEffect(()=>{
+    const payload={transactions,goal,theme};
+    if(session){
+      if(cloudReady) localStorage.setItem(userDataKey(session.user.id),JSON.stringify(payload));
+    } else if(!suppressVisitorSaveRef.current) {
+      localStorage.setItem(VISITOR_DATA_KEY,JSON.stringify(payload));
+      visitorPayloadRef.current=payload;
+    }
+    if(!session) suppressVisitorSaveRef.current=false;
+  },[transactions,goal,theme,session,cloudReady]);
   useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem(THEME_KEY,theme)},[theme]);
   useEffect(()=>{if(!supabase)return;supabase.auth.getSession().then(({data})=>{setSession(data.session);setAuthChecked(true)});const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,next)=>{setSession(next);setAuthChecked(true)});return()=>subscription.unsubscribe()},[]);
-  useEffect(()=>{if(!session||!supabase)return;let cancelled=false;const channel=supabase.channel(`fincoach-sync-${session.user.id}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'fincoach_data',filter:`user_id=eq.${session.user.id}`},({new:row})=>{if(row?.payload){if(row.payload.transactions)setTransactions(row.payload.transactions);if(row.payload.goal)setGoal(row.payload.goal);if(row.payload.theme)setTheme(row.payload.theme)}}).subscribe();(async()=>{const {data}=await supabase.from('fincoach_data').select('payload').eq('user_id',session.user.id).maybeSingle();if(!cancelled&&data?.payload){if(data.payload.transactions)setTransactions(data.payload.transactions);if(data.payload.goal)setGoal(data.payload.goal);if(data.payload.theme)setTheme(data.payload.theme)}})();return()=>{cancelled=true;supabase.removeChannel(channel)}},[session]);
-  useEffect(()=>{if(!session||!supabase)return;const timer=setTimeout(()=>{supabase.from('fincoach_data').upsert({user_id:session.user.id,payload:{transactions,goal,theme},updated_at:new Date().toISOString()})},700);return()=>clearTimeout(timer)},[transactions,goal,theme,session]);
+  useEffect(()=>{
+    if(!session||!supabase)return;
+    let cancelled=false;
+    setCloudReady(false);
+    const channel=supabase.channel(`fincoach-sync-${session.user.id}`).on('postgres_changes',{event:'*',schema:'public',table:'fincoach_data',filter:`user_id=eq.${session.user.id}`},({new:row})=>{
+      if(row?.payload){
+        if(row.payload.transactions)setTransactions(row.payload.transactions);
+        if(row.payload.goal)setGoal(row.payload.goal);
+        if(row.payload.theme)setTheme(row.payload.theme);
+      }
+    }).subscribe();
+    (async()=>{
+      const {data}=await supabase.from('fincoach_data').select('payload').eq('user_id',session.user.id).maybeSingle();
+      if(cancelled)return;
+      const remote=data?.payload||{};
+      const visitor=previousSessionRef.current?emptyPayload():visitorPayloadRef.current;
+      const visitorHasChanges=(visitor.transactions?.length||0)>0||JSON.stringify(visitor.goal)!==JSON.stringify(emptyPayload().goal)||visitor.theme!=='dark';
+      const mergedTransactions=[...(remote.transactions||[]),...(visitor.transactions||[])].filter((item,index,array)=>array.findIndex(other=>other.id===item.id)===index);
+      const merged={transactions:mergedTransactions,goal:visitorHasChanges?visitor.goal:(remote.goal||goal),theme:visitorHasChanges?visitor.theme:(remote.theme||theme)};
+      const {error}=await supabase.from('fincoach_data').upsert({user_id:session.user.id,payload:merged,updated_at:new Date().toISOString()});
+      if(error){setToast('Não foi possível sincronizar os dados');return;}
+      setTransactions(merged.transactions);setGoal(merged.goal);setTheme(merged.theme);setCloudReady(true);previousSessionRef.current=session;
+    })();
+    return()=>{cancelled=true;supabase.removeChannel(channel)};
+  },[session]);
+  useEffect(()=>{if(!session||!supabase||!cloudReady)return;const timer=setTimeout(()=>{supabase.from('fincoach_data').upsert({user_id:session.user.id,payload:{transactions,goal,theme},updated_at:new Date().toISOString()})},250);return()=>clearTimeout(timer)},[transactions,goal,theme,session,cloudReady]);
   useEffect(()=>{ if(toast){const t=setTimeout(()=>setToast(''),2600); return ()=>clearTimeout(t);} },[toast]);
   const inMonth = useMemo(()=>transactions.filter(t=>monthKey(t.date)===month),[transactions,month]);
   const projections = useMemo(()=>{ const start=new Date(`${month}-15T12:00:00`); return Array.from({length:6},(_,i)=>{const d=new Date(start); d.setMonth(d.getMonth()+i); const key=monthKey(iso(d)); const arr=transactions.filter(t=>monthKey(t.date)===key); return {key,label:new Date(`${key}-15T12:00:00`).toLocaleDateString('pt-BR',{month:'short'}).replace('.',''), income:arr.filter(t=>t.type==='entrada').reduce((s,t)=>s+t.amount,0), expense:arr.filter(t=>t.type==='saida').reduce((s,t)=>s+t.amount,0)}; });},[transactions,month]);
@@ -110,7 +155,7 @@ function App(){
     </main>
     <nav className="tabbar">{[['overview',Home,'Início'],['transactions',ListPlus,'Extrato'],['future',BarChart3,'Futuro'],['coach',Sparkles,'Coach']].map(([id,Icon,label])=><button key={id} className={tab===id?'active':''} onClick={()=>setTab(id)}><Icon size={21}/><span>{label}</span></button>)}</nav>
     <button className="fab" onClick={()=>setModal(true)}><Plus size={25}/></button>
-    {tab==='settings'&&<SettingsPanel onClose={()=>setTab('overview')} exportData={exportData} importData={importData} reset={reset} examples={examples} theme={theme} setTheme={setTheme} user={session?.user} logout={async()=>{if(supabase)await supabase.auth.signOut();setSession(null);setLocalMode(false);setTab('overview')}}/>}
+    {tab==='settings'&&<SettingsPanel onClose={()=>setTab('overview')} exportData={exportData} importData={importData} reset={reset} examples={examples} theme={theme} setTheme={setTheme} user={session?.user} logout={async()=>{suppressVisitorSaveRef.current=true;previousSessionRef.current=null;if(supabase)await supabase.auth.signOut();setSession(null);setLocalMode(false);setCloudReady(false);setTransactions([]);setGoal(emptyPayload().goal);setTab('overview')}} switchAccount={async()=>{suppressVisitorSaveRef.current=true;previousSessionRef.current=null;if(supabase)await supabase.auth.signOut();setSession(null);setLocalMode(false);setCloudReady(false);setTransactions([]);setGoal(emptyPayload().goal);setTab('overview')}}/>}
     {modal&&<Modal form={form} setForm={setForm} onClose={()=>setModal(false)} submit={submit}/>} 
     {toast&&<div className="toast"><Check size={16}/>{toast}</div>}
   </div>
@@ -136,6 +181,6 @@ function Coach({nonEssential,needs,wants,income,goal,setGoal,goalMonthly,avgSurp
 function Pillar({label,value,pct,ideal,color}){return <div className="pillar"><div><span>{label}</span><b>{Math.round(pct)}% <small>ideal {ideal}</small></b></div><div className="progress"><i style={{width:`${Math.min(pct,100)}%`,background:color}}/></div><span className="pillar-value">{money(value)}</span></div>}
 function ScissorsIcon(){return <span style={{fontSize:17}}>✂</span>}
 function Modal({form,setForm,onClose,submit}){return <div className="modal-backdrop"><div className="modal"><div className="modal-head"><div><span className="eyebrow">Novo lançamento</span><h2>Registrar movimentação</h2></div><button onClick={onClose}><X size={19}/></button></div><form onSubmit={submit}><div className="segmented"><button type="button" className={form.type==='saida'?'active red':''} onClick={()=>setForm({...form,type:'saida'})}>Saída</button><button type="button" className={form.type==='entrada'?'active green':''} onClick={()=>setForm({...form,type:'entrada'})}>Entrada</button></div><label>Descrição<input autoFocus placeholder="Ex: Mercado, salário..." value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></label><div className="form-grid"><label>Valor (R$)<input required type="number" step="0.01" placeholder="0,00" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label><label>Data<input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/></label></div><div className="form-grid"><label>Status<select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}><option value="pago">Já pago / recebido</option><option value="pendente">Pendente</option></select></label><label>Categoria<select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{CATS.map(c=><option key={c}>{c}</option>)}</select></label></div><label>Repetição<select value={form.repeat} onChange={e=>setForm({...form,repeat:e.target.value})}><option value="unica">Única</option><option value="fixa">Fixa mensal (12 meses)</option><option value="parcelada">Parcelada</option></select></label>{form.repeat==='parcelada'&&<label>Número de parcelas<input type="number" min="2" max="24" value={form.installments} onChange={e=>setForm({...form,installments:e.target.value})}/></label>}<button className="primary submit" type="submit"><Check size={17}/> Salvar lançamento</button></form></div></div>}
-function SettingsPanel({onClose,exportData,importData,reset,examples,theme,setTheme,user,logout}){return <div className="modal-backdrop"><div className="modal settings"><div className="modal-head"><div><span className="eyebrow">Seu espaço</span><h2>Configurações</h2></div><button onClick={onClose}><X size={19}/></button></div><div className="settings-body"><div className="profile-card"><div className="avatar">{(user?.email||'L').slice(0,1).toUpperCase()}</div><div><strong>{user?.user_metadata?.name||user?.email||'Modo Local'}</strong><span>{user?.email||'Seus dados ficam neste dispositivo'}</span></div>{user&&<button className="logout-button" onClick={logout}>Sair</button>}</div><div className="settings-section"><span className="eyebrow">Aparência</span><div className="theme-switch"><button className={theme==='light'?'selected':''} onClick={()=>setTheme('light')}>☼ Claro</button><button className={theme==='dark'?'selected':''} onClick={()=>setTheme('dark')}>◐ Escuro</button></div></div><div className="settings-note"><CircleDollarSign size={20}/><p>{user?'Sincronização em nuvem ativa para esta conta.':'Você está no modo local. Crie uma conta para sincronizar entre dispositivos.'}</p></div><div className="settings-section"><span className="eyebrow">Gerenciamento de dados</span><button className="settings-action" onClick={examples}><RotateCcw size={17}/><span><b>Carregar exemplo</b><small>Recomeçar com um cenário realista</small></span></button><button className="settings-action" onClick={exportData}><Download size={17}/><span><b>Exportar dados</b><small>Salvar uma cópia dos lançamentos</small></span></button><label className="settings-action"><Upload size={17}/><span><b>Importar backup JSON</b><small>Restaurar dados de outro dispositivo</small></span><input type="file" accept="application/json" onChange={importData}/></label><button className="settings-action danger-action" onClick={reset}><Trash2 size={17}/><span><b>Zerar conta</b><small>Apagar todos os lançamentos locais</small></span></button></div></div></div></div>}
+function SettingsPanel({onClose,exportData,importData,reset,examples,theme,setTheme,user,logout,switchAccount}){return <div className="modal-backdrop"><div className="modal settings"><div className="modal-head"><div><span className="eyebrow">Seu espaço</span><h2>Configurações</h2></div><button onClick={onClose}><X size={19}/></button></div><div className="settings-body"><div className="profile-card"><div className="avatar">{(user?.email||'V').slice(0,1).toUpperCase()}</div><div><strong>{user?.user_metadata?.name||user?.email||'Modo Visitante'}</strong><span>{user?.email||'Seus dados ficam neste dispositivo'}</span></div></div><button className="settings-action account-action" onClick={switchAccount}><RotateCcw size={17}/><span><b>Entrar em outra conta / Criar conta</b><small>Trocar perfil sem apagar seus dados na nuvem</small></span></button>{user&&<button className="settings-action logout-action" onClick={logout}><X size={17}/><span><b>Sair da conta (Logout)</b><small>Voltar para a tela de login</small></span></button>}<div className="settings-section"><span className="eyebrow">Aparência</span><div className="theme-switch"><button className={theme==='light'?'selected':''} onClick={()=>setTheme('light')}>☼ Claro</button><button className={theme==='dark'?'selected':''} onClick={()=>setTheme('dark')}>◐ Escuro</button></div></div><div className="settings-note"><CircleDollarSign size={20}/><p>{user?'Sincronização em nuvem ativa para esta conta.':'Você está no modo visitante. Crie uma conta para sincronizar entre dispositivos.'}</p></div><div className="settings-section"><span className="eyebrow">Gerenciamento de dados</span><button className="settings-action" onClick={examples}><RotateCcw size={17}/><span><b>Carregar exemplo</b><small>Recomeçar com um cenário realista</small></span></button><button className="settings-action" onClick={exportData}><Download size={17}/><span><b>Exportar dados</b><small>Salvar uma cópia dos lançamentos</small></span></button><label className="settings-action"><Upload size={17}/><span><b>Importar backup JSON</b><small>Restaurar dados de outro dispositivo</small></span><input type="file" accept="application/json" onChange={importData}/></label><button className="settings-action danger-action" onClick={reset}><Trash2 size={17}/><span><b>Zerar conta</b><small>Apagar todos os lançamentos locais</small></span></button></div></div></div></div>}
 
 export default App;

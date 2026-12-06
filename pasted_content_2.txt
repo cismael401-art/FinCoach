@@ -1,0 +1,66 @@
+# ATUALIZAÇÃO DE PROJETO (V2.0): GESTOR E CONSULTOR FINANCEIRO (PWA iOS)
+
+Atue como um Engenheiro de Software Sênior e Designer de Produto (UI/UX). Atualize/construa a aplicação web (PWA pronto para iOS) aplicando rigorosamente as melhorias abaixo de **limpeza visual**, **autenticação com salvamento em nuvem** e **personalização de tema**.
+
+---
+
+## 1. DESIGN LIMPO E SEM POLUIÇÃO VISUAL (PRIORIDADE MÁXIMA)
+O layout anterior tinha informações muito aglomeradas. Reestruture toda a interface seguindo princípios de **Minimalismo Extremo (estilo Apple / Nubank)**:
+- **Muito respiro visual:** Aumente o espaçamento interno (`padding: 20px` ou `24px`) dos cartões e as margens entre blocos (`gap: 20px`). Nunca coloque vários números pequenos disputando espaço no mesmo card.
+- **Hierarquia Clara:** Cada tela deve mostrar apenas o essencial em primeiro plano. Detalhes secundários devem ficar escondidos atrás de botões expansíveis ("Ver detalhes") ou abas/sub-filtros limpos.
+- **Tipografia Legível:** Use fontes limpas (Inter ou SF Pro), números grandes e bem destacados apenas para o saldo principal, e textos curtos.
+- **Navegação Inferior (Tab Bar iOS):** Máximo de 4 ícones limpos com rótulos curtos: `Início`, `Extrato`, `Futuro`, `Coach`. O botão de Configurações fica no canto superior direito (ícone de engrenagem) da tela inicial.
+
+---
+
+## 2. SISTEMA DE LOGIN E SINCRONIZAÇÃO NA NUVEM
+Para que o usuário nunca perca seus dados ao trocar de celular ou limpar o navegador:
+- **Tela de Autenticação (Login / Criar Conta):**
+  - Antes de acessar o app, exiba uma tela limpa de login com opções de **E-mail e Senha** e **Entrar com Google** (usando Firebase Auth ou Supabase).
+  - Inclua uma opção discreta *"Continuar sem conta (Modo Local)"* caso a pessoa queira apenas testar rapidamente antes de criar cadastro.
+- **Banco de Dados na Nuvem:**
+  - Vincule todos os lançamentos, metas e configurações ao `user_id` do usuário logado (via Firestore ou Supabase Database), garantindo sincronização automática em tempo real.
+  - Mantenha a opção de Exportar Backup (JSON) dentro das Configurações como segurança extra.
+
+---
+
+## 3. TELA DE CONFIGURAÇÕES E TEMA CLARO / ESCURO
+Ao clicar no ícone de **Engrenagem (Configurações)** no topo da tela, abra uma página limpa contendo:
+- **Perfil do Usuário:** Nome, e-mail conectado e botão de **Sair da Conta (Logout)**.
+- **Aparência (Seletor de Tema):**
+  - Um botão/interruptor claro para alternar entre **Tema Claro (Branco)** e **Tema Escuro (Preto)**, salvando a preferência do usuário.
+  - **Paleta Tema Claro:** Fundo principal `#F8FAFC`, cartões branco puro `#FFFFFF` com borda sutil `#E2E8F0` e texto escuro `#0F172A`.
+  - **Paleta Tema Escuro:** Fundo principal `#09090B`, cartões `#18181B` com borda sutil `#27272A` e texto claro `#FAFAFA`.
+  - **Cores de Destaque (ambos os temas):** Verde (`#10B981`) para entradas/economia e Vermelho suave (`#EF4444`) para gastos.
+- **Gerenciamento de Dados:** Botões separados para *Exportar Dados*, *Carregar Exemplo* e *Zerar Conta*.
+
+---
+
+## 4. ESTRUTURA ENXUTA DAS 4 ABAS
+
+1. **Aba 1: Início (Foco no Agora)**
+   - Seletor simples de Mês (`< Dezembro 2026 >`).
+   - **1 Card Principal de Destaque:** Mostra apenas o **Saldo Livre do Mês** em fonte grande, com duas linhas simples abaixo: `Entradas: R$ X` | `Gastos: R$ Y`.
+   - **1 Gráfico de Rosca Limpo:** Mostra apenas as categorias principais com espaço entre os elementos.
+   - **Botão Flutuante (`+`):** Centralizado ou no canto inferior direito para lançar rápido.
+
+2. **Aba 2: Extrato (Lançamentos Organizados)**
+   - Filtros simples no topo em formato de pílulas: `Todos` | `Entradas` | `Saídas` | `Pendentes`.
+   - Lista espaçada onde cada item mostra apenas: **Ícone + Nome**, **Data/Parcela** e **Valor** (verde ou vermelho). Ao tocar no item, abre as opções de editar, marcar como pago ou excluir.
+   - Mantém a lógica de lançamento **Único**, **Fixo Mensal (12x)** ou **Parcelado (Nx)**.
+
+3. **Aba 3: Futuro (Próximos Meses sem Poluição)**
+   - Um gráfico de barras limpo comparando *O que vai entrar* vs. *O que já está comprometido* nos próximos 6 meses.
+   - Abaixo, cartões individuais por mês (um embaixo do outro, com bastante espaço) mostrando apenas: **Mês**, **Previsão de Sobra (ou Falta)** e um botão *"Ver contas deste mês"* que expande a lista somente se o usuário clicar.
+
+4. **Aba 4: Coach Financeiro (Direto ao Ponto)**
+   - Em vez de blocos gigantes de texto, apresente **3 Cartões de Ação Rápida** (um por vez, bem espaçados):
+     - **Cartão 1 (Onde Cortar):** Aponta o maior gasto supérfluo e mostra quanto sobra no ano se reduzir 20%.
+     - **Cartão 2 (Saúde do Orçamento):** Uma barra visual simples da regra 50-30-20 dizendo em 1 frase o que ajustar.
+     - **Cartão 3 (Simulador de Meta):** 3 campos limpos (*Objetivo*, *Valor R$*, *Meses*) e um botão *"Calcular Viabilidade"* que responde de forma direta se a sobra futura cobre a meta ou onde cortar para conseguir.
+
+---
+
+## 5. REQUISITOS TÉCNICOS E PWA iOS
+- Mantenha as meta tags Apple (`apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`), `manifest.json` e espaçamento seguro para iPhone (`env(safe-area-inset-bottom)`).
+- Entregue o código completo, funcional, sem trechos omitidos e com instruções rápidas de como configurar as chaves do banco de dados (Firebase ou Supabase) para ativar o login.

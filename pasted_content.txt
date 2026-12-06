@@ -1,0 +1,84 @@
+# ESPECIFICAÇÃO DE PROJETO: GESTOR E CONSULTOR FINANCEIRO PESSOAL (PWA iOS)
+
+Atue como um Engenheiro de Software Sênior e Designer de Produto (UI/UX). Crie uma aplicação web completa, responsiva e otimizada como um **PWA (Progressive Web App)** pronto para ser instalado na tela inicial do iOS (iPhone) via Safari.
+
+O objetivo do app é controlar o dinheiro atual, projetar recebimentos futuros e atuar como um **Consultor Financeiro (Coach)** que analisa gastos e sugere cortes para tornar a vida financeira do usuário mais viável.
+
+---
+
+## 1. REQUISITOS TÉCNICOS E ESTRUTURA (OBRIGATÓRIO)
+- **Stack:** React (com Tailwind CSS) ou HTML5/CSS3/JS puro em arquivo único ou estrutura modular limpa, usando ícones da biblioteca Lucide-React (ou equivalente) e gráficos leves (Chart.js ou Recharts).
+- **Configuração PWA para iOS:**
+  - Inclua as meta tags no `<head>`: `apple-mobile-web-app-capable="yes"`, `apple-mobile-web-app-status-bar-style="black-translucent"`, `viewport` com `user-scalable=no`.
+  - Gere um `manifest.json` válido com nome do app, cores de tema e ícones em SVG/PNG.
+- **Banco de Dados Local & Backup:**
+  - Todos os dados devem ser salvos automaticamente no `localStorage` do navegador para funcionar offline e manter privacidade.
+  - Crie uma área de "Configurações/Dados" com botões funcionais para **Exportar Backup (.JSON)** e **Importar Backup (.JSON)**, além de uma opção para carregar "Dados de Exemplo" (para testar o app imediatamente) e "Limpar Tudo".
+- **Moeda e Formatação:** Padrão brasileiro (`R$ 1.250,00`), datas em formato `DD/MM/AAAA` e textos 100% em Português (PT-BR).
+
+---
+
+## 2. IDENTIDADE VISUAL E NAVEGAÇÃO (UI/UX)
+- **Estilo:** Design moderno, limpo e minimalista inspirado em bancos digitais (Nubank/Revolut), com **Dark Mode** como padrão (fundo `#0F172A`, cartões `#1E293B`).
+- **Paleta Semântica:** Verde-esmeralda (`#10B981`) para entradas/saldo positivo, Coral/Vermelho (`#EF4444`) para gastos/alertas, Azul/Roxo (`#6366F1`) para projeções e dicas do consultor.
+- **Navegação:** Barra inferior fixa (Tab Bar estilo iOS) respeitando a área segura do iPhone (`env(safe-area-inset-bottom)`) com 4 abas:
+  1. **Visão Geral**
+  2. **Lançamentos**
+  3. **Futuro**
+  4. **Coach IA**
+
+---
+
+## 3. DETALHAMENTO DAS TELAS E REGRAS DE NEGÓCIO
+
+### ABA 1: VISÃO GERAL (Dashboard)
+- **Cabeçalho:** Seletor de Mês/Ano (ex: `< Dezembro 2026 >`) para navegar entre meses passados, atual e futuros.
+- **Cards Principais:**
+  - **Saldo Previsto do Mês:** `(Total de Entradas do Mês) - (Total de Saídas do Mês)`.
+  - **Já Recebido / Em Caixa** vs. **A Receber no Mês**.
+  - **Total Gasto no Mês**.
+- **Gráfico de Gastos por Categoria:** Gráfico de rosca (Donut) mostrando a porcentagem e o valor em R$ gasto em cada categoria (Alimentação, Moradia/Contas, Transporte, Lazer, Saúde, Assinaturas, Outros).
+- **Termômetro de Orçamento:** Barra de progresso visual indicando quantos % da renda mensal já foram consumidos (Verde até 70%, Amarelo de 71% a 90%, Vermelho acima de 90%).
+
+### ABA 2: LANÇAMENTOS (Entradas e Saídas)
+- **Botão de Ação Rápida (`+`):** Abre um modal/formulário simples para registrar uma movimentação.
+- **Campos do Formulário:**
+  - **Tipo:** `Entrada (Ganho)` ou `Saída (Gasto)`.
+  - **Descrição:** Texto curto (ex: "Salário", "Mercado", "Freelance").
+  - **Valor (R$):** Campo numérico formatado.
+  - **Data:** Seletor de data (padrão: hoje).
+  - **Status:** `Já pago / Já caiu na conta` OU `Pendente / Vou receber / Vou pagar`.
+  - **Categoria:** Lista pré-definida com ícones.
+  - **Repetição (Lógica Inteligente):**
+    - *Única:* Lança apenas na data escolhida.
+    - *Fixa Mensal:* Replica automaticamente esse lançamento para os próximos 12 meses.
+    - *Parcelada:* Pede o número de parcelas (ex: `3x`) e cria automaticamente os lançamentos nos meses subsequentes com a etiqueta `(1/3)`, `(2/3)`, `(3/3)`.
+- **Lista de Transações:** Exibida em ordem cronológica com filtro rápido (Todas, Entradas, Saídas, Pendentes) e opção de marcar como pago/recebido com 1 clique ou excluir.
+
+### ABA 3: PROJEÇÃO FUTURA (Próximos Meses)
+- **Objetivo:** Permitir que o usuário enxergue o dinheiro que vai entrar nos próximos meses cruzado com os gastos já comprometidos.
+- **Gráfico de Barras Comparativo (6 meses):** Mostra lado a lado *Receitas Previstas* vs. *Despesas Comprometidas* para os próximos 6 meses.
+- **Linha do Tempo de Fluxo de Caixa:** Lista mês a mês mostrando:
+  - (+) Valores a receber cadastrados para aquele mês.
+  - (-) Contas fixas e parcelas que vão cair naquele mês.
+  - (=) **Sobra Líquida Estimada** (se positivo, destaca quanto pode ser guardado; se negativo, emite alerta visual de "Mês no Vermelho").
+
+### ABA 4: COACH FINANCEIRO (Consultor Inteligente)
+Crie um motor de análise matemática baseado nos dados reais cadastrados pelo usuário (sem depender de API externa paga, rodando via regras lógicas inteligentes no código) que gere automaticamente 3 blocos de consultoria:
+1. **Diagnóstico de Cortes ("Onde enxugar gastos"):**
+   - Identifica as 2 categorias não-essenciais (ex: Lazer, Alimentação fora, Assinaturas, Outros) com maior peso no orçamento.
+   - Calcula e exibe frases acionáveis, ex: *"Você comprometeu R$ X com [Categoria]. Se reduzir 20% desse gasto, você economiza R$ Y por mês (R$ Z em 1 ano)."*
+2. **Análise de Viabilidade (Regra 50-30-20 Adaptada):**
+   - Compara os gastos atuais do usuário com o ideal (50% Necessidades, 30% Desejos/Estilo de vida, 20% Poupança/Dívidas) e aponta exatamente qual pilar está desequilibrado e como corrigir.
+3. **Simulador de Metas ("Como tornar meu objetivo viável?"):**
+   - Um mini-formulário onde o usuário digita: **Nome da Meta** (ex: "Reserva de Emergência" ou "Viagem"), **Valor Alvo (R$)** e **Prazo (em meses)**.
+   - O sistema cruza com a *Sobra Líquida* dos próximos meses (da Aba 3) e responde:
+     - Se a sobra atual já paga a meta sozinha; OR
+     - Quanto falta por mês e **sugere exatamente de qual categoria tirar esse valor** para tornar a meta 100% viável sem ficar negativo.
+
+---
+
+## 4. INSTRUÇÕES DE ENTREGA
+1. Entregue o código completo, funcional e sem trechos omitidos (`// TODO` não é permitido).
+2. Popule o estado inicial com alguns dados fictícios realistas (caso o `localStorage` esteja vazio) para que eu veja os gráficos e o Coach IA funcionando assim que abrir o app, com um botão visível para zerar e começar do zero.
+3. Ao final, me dê instruções breves de como hospedar gratuitamente (ex: Vercel/Netlify) ou rodar e instalar no iPhone.
